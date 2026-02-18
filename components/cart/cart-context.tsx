@@ -1,5 +1,6 @@
 "use client";
 
+import { getCartFromStorage, saveCartToStorage } from "lib/cart-storage";
 import type {
   Cart,
   CartItem,
@@ -10,6 +11,7 @@ import React, {
   createContext,
   use,
   useContext,
+  useEffect,
   useMemo,
   useOptimistic,
 } from "react";
@@ -197,8 +199,23 @@ export function CartProvider({
   children: React.ReactNode;
   cartPromise: Promise<Cart | undefined>;
 }) {
+  // Enhance the cart promise to persist to localStorage and
+  // fall back to cached cart when the server returns nothing
+  const enhancedPromise = useMemo(
+    () =>
+      cartPromise.then((cart) => {
+        if (cart) {
+          saveCartToStorage(cart);
+          return cart;
+        }
+        // Server returned no cart — try restoring from localStorage
+        return getCartFromStorage() ?? undefined;
+      }),
+    [cartPromise],
+  );
+
   return (
-    <CartContext.Provider value={{ cartPromise }}>
+    <CartContext.Provider value={{ cartPromise: enhancedPromise }}>
       {children}
     </CartContext.Provider>
   );
@@ -215,6 +232,13 @@ export function useCart() {
     initialCart,
     cartReducer,
   );
+
+  // Persist optimistic cart state to localStorage on every change
+  useEffect(() => {
+    if (optimisticCart) {
+      saveCartToStorage(optimisticCart);
+    }
+  }, [optimisticCart]);
 
   const updateCartItem = (merchandiseId: string, updateType: UpdateType) => {
     updateOptimisticCart({
